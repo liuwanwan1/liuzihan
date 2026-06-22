@@ -1,0 +1,49 @@
+<Core-Switch> system-view
+[Core-Switch] sysname Core-Switch
+
+# --- 1. 划分VLAN，隔离广播域，抑制病毒大面积爆发 ---
+# 假设网段规划如下：
+# VLAN 10 (车间领导)：192.168.10.0/24
+# VLAN 20 (车间普通办公室)：192.168.20.0/24
+# VLAN 30 (车间流水线)：192.168.30.0/24
+# VLAN 40 (其他部门)：192.168.40.0/24
+
+[Core-Switch] vlan batch 10 20 30 40
+[Core-Switch] interface Vlanif 10
+[Core-Switch-Vlanif10] ip address 192.168.10.254 24
+[Core-Switch] interface Vlanif 20
+[Core-Switch-Vlanif20] ip address 192.168.20.254 24
+[Core-Switch] interface Vlanif 30
+[Core-Switch-Vlanif30] ip address 192.168.30.254 24
+[Core-Switch] interface Vlanif 40
+[Core-Switch-Vlanif40] ip address 192.168.40.254 24
+[Core-Switch] quit
+
+# --- 2. 配置高级ACL实现网络访问管理策略 ---
+[Core-Switch] acl number 3000
+[Core-Switch-acl-adv-3000] description Network_Access_Policy
+
+# (1) 车间领导(VLAN 10)：允许上网，允许访问OA服务器(172.16.100.1)
+[Core-Switch-acl-adv-3000] rule 10 permit ip source 192.168.10.0 0.0.0.255
+
+# (2) 车间普通办公室(VLAN 20)：只允许3台主机访问OA，其余拒绝；全员不允许上网
+# 假设允许访问OA的3台计算机IP为: .10, .11, .12
+[Core-Switch-acl-adv-3000] rule 20 permit ip source 192.168.20.10 0 destination 172.16.100.1 0
+[Core-Switch-acl-adv-3000] rule 21 permit ip source 192.168.20.11 0 destination 172.16.100.1 0
+[Core-Switch-acl-adv-3000] rule 22 permit ip source 192.168.20.12 0 destination 172.16.100.1 0
+[Core-Switch-acl-adv-3000] rule 25 deny ip source 192.168.20.0 0.0.0.255 destination 172.16.100.1 0
+# 放通内部网段互访 (假设内网汇总为192.168.0.0/16段)，拦截访问外网(Internet)
+[Core-Switch-acl-adv-3000] rule 26 permit ip source 192.168.20.0 0.0.0.255 destination 192.168.0.0 0.0.255.255
+[Core-Switch-acl-adv-3000] rule 29 deny ip source 192.168.20.0 0.0.0.255
+
+# (3) 车间流水线(VLAN 30)：不允许访问OA，不允许上网
+[Core-Switch-acl-adv-3000] rule 30 deny ip source 192.168.30.0 0.0.0.255 destination 172.16.100.1 0
+[Core-Switch-acl-adv-3000] rule 31 permit ip source 192.168.30.0 0.0.0.255 destination 192.168.0.0 0.0.255.255
+[Core-Switch-acl-adv-3000] rule 39 deny ip source 192.168.30.0 0.0.0.255
+
+# (4) 生产基地其他部门(VLAN 40)：不做上网限制和访问总部限制
+[Core-Switch-acl-adv-3000] rule 40 permit ip source 192.168.40.0 0.0.0.255
+[Core-Switch-acl-adv-3000] quit
+
+# --- 3. 全局应用ACL策略 ---
+[Core-Switch] traffic-filter inbound acl 3000
